@@ -27,6 +27,35 @@ remap("n", "<C-l>", "<cmd>TmuxNavigateRight<cr>", "To right tmux pan")
 -- remap("n", "<C-k>", "<C-w>k")
 -- remap("n", "<C-l>", "<C-w>l")
 --
+
+-- Rex
+-- In a Rex pane outside tmux, ctrl+h/j/k/l move between nvim windows, then on
+-- to the next Rex pane when there is no window that way. They are set once
+-- startup is over, so they replace the ones the tmux plugin makes as it loads.
+if vim.env.REX_BLOCK and not vim.env.TMUX and vim.fn.executable("rex") == 1 then
+    local navigate = function(wincmd, direction)
+        return function()
+            local win = vim.api.nvim_get_current_win()
+            vim.cmd.wincmd(wincmd)
+            if vim.api.nvim_get_current_win() == win then
+                vim.system({
+                    "rex", "api", "call", "-s", vim.env.REX_BLOCK,
+                    "session.focus_direction", vim.json.encode({ direction = direction }),
+                })
+            end
+        end
+    end
+
+    vim.api.nvim_create_autocmd("VimEnter", {
+        callback = function()
+            for key, direction in pairs({ h = "left", j = "down", k = "up", l = "right" }) do
+                vim.keymap.set("n", "<C-" .. key .. ">", navigate(key, direction),
+                    { silent = true, desc = "To " .. direction .. " window or Rex pane" })
+            end
+        end,
+    })
+end
+
 remap("n", "<leader>ee", "<cmd>Oil<cr>", "Open current buffer dir")
 
 -- Show netrw on the left side with width of 30
@@ -71,3 +100,9 @@ remap("n", "<leader>co", "<cmd>copen<CR>", "Open quickfix list")
 remap("n", "<leader>cn", "<cmd>cnext<CR>", "Next quickfix list item")
 remap("n", "<leader>cp", "<cmd>cprev<CR>", "Previous quickfix list item")
 remap("n", "<leader>cc", "<cmd>cclose<CR>", "Close quickfix list")
+
+vim.keymap.set("n", "<leader>cp", function()
+    local path = vim.fn.expand("%:.")
+    vim.fn.setreg("+", path)
+    vim.notify("Copied " .. path)
+end, { desc = "Copy file path relative to CWD" })
