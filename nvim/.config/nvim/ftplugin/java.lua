@@ -1,5 +1,19 @@
 -- See `:help vim.lsp.start_client` for an overview of the supported `config` options.
 
+-- Library sources opened via kotlin_lsp (`jar:` / `jrt:` buffers) are served by
+-- that client already; jdtls is not needed there.
+local bufname = vim.api.nvim_buf_get_name(0)
+if vim.startswith(bufname, "jar:") or vim.startswith(bufname, "jrt:") then
+  return
+end
+
+-- Bail out quietly when nvim-jdtls is not installed instead of erroring on
+-- every Java buffer.
+local has_jdtls, jdtls = pcall(require, "jdtls")
+if not has_jdtls then
+  return
+end
+
 local capabilities = vim.lsp.protocol.make_client_capabilities()
 capabilities = require('cmp_nvim_lsp').default_capabilities(capabilities)
 
@@ -68,4 +82,4 @@ local config = {
 }
 -- This starts a new client & server,
 -- or attaches to an existing client & server depending on the `root_dir`.
-require('jdtls').start_or_attach(config)
+jdtls.start_or_attach(config)

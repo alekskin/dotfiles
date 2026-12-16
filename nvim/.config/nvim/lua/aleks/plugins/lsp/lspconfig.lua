@@ -48,6 +48,80 @@ return {
             end,
         })
 
+        -- Go-to-definition into a dependency or the JDK yields `jar:` / `jrt:`
+        -- URIs that Neovim cannot read, so the buffer stays empty and the
+        -- cursor jump fails. Fill such buffers through the server's
+        -- `decompile` command (attached sources when available, decompiled
+        -- bytecode otherwise), like the VS Code client does.
+        vim.api.nvim_create_autocmd("BufReadCmd", {
+            group = vim.api.nvim_create_augroup("KotlinLspDecompile", {}),
+            pattern = { "jar:/*", "jrt:/*" },
+            callback = function(ev)
+                local bufnr = ev.buf
+                local uri = vim.api.nvim_buf_get_name(bufnr)
+                local client = vim.lsp.get_clients({ name = "kotlin_lsp" })[1]
+
+                local result, err
+                if not client then
+                    err = "kotlin_lsp is not running"
+                else
+                    local resp = client:request_sync(
+                        "workspace/executeCommand",
+                        { command = "decompile", arguments = { uri } },
+                        10000,
+                        0
+                    )
+                    if not resp then
+                        err = "decompile request timed out"
+                    elseif resp.err then
+                        err = vim.inspect(resp.err)
+                    elseif type(resp.result) == "table" and type(resp.result.code) == "string" then
+                        result = resp.result
+                    else
+                        err = "empty decompile response"
+                    end
+                end
+                if err then
+                    vim.notify("kotlin_lsp: failed to load " .. uri .. ": " .. err, vim.log.levels.WARN)
+                end
+
+                local code = result and result.code or ("// Failed to load source: " .. tostring(err))
+                vim.bo[bufnr].modifiable = true
+                vim.api.nvim_buf_set_lines(
+                    bufnr,
+                    0,
+                    -1,
+                    false,
+                    vim.split((code:gsub("\r\n", "\n")), "\n", { plain = true })
+                )
+                vim.bo[bufnr].modifiable = false
+                vim.bo[bufnr].modified = false
+                vim.bo[bufnr].readonly = true
+                vim.bo[bufnr].swapfile = false
+                vim.bo[bufnr].buftype = "nowrite"
+
+                local lang = result and type(result.language) == "string" and result.language:lower() or ""
+                if lang == "" then
+                    lang = uri:match("%.kt$") and "kotlin" or "java"
+                end
+                -- An error in a ftplugin must not abort the jump itself.
+                local ft_ok, ft_err = pcall(function()
+                    vim.bo[bufnr].filetype = lang
+                end)
+                if not ft_ok then
+                    vim.notify(
+                        "kotlin_lsp: ftplugin error for " .. lang .. ": " .. tostring(ft_err),
+                        vim.log.levels.WARN
+                    )
+                end
+                pcall(vim.treesitter.start, bufnr, lang)
+
+                if client and result and not vim.lsp.buf_is_attached(bufnr, client.id) then
+                    pcall(vim.lsp.buf_attach_client, bufnr, client.id)
+                end
+            end,
+        })
+
         -- used to enable autocompletion (assign to every lsp server config)
         local capabilities = cmp_nvim_lsp.default_capabilities()
 
